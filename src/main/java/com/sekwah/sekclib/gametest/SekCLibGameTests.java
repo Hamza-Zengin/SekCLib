@@ -70,14 +70,58 @@ public class SekCLibGameTests {
             ResourceKey.create(Registries.TEST_FUNCTION, Identifier.fromNamespaceAndPath(SekCLib.MOD_ID, "living_entity_no_sync_data"));
 
     public static boolean isGameTestEnabled() {
-        return Boolean.getBoolean("neoforge.enableGameTest")
-                || !System.getProperty("neoforge.enabledGameTestNamespaces", "").isEmpty();
+        if (Boolean.getBoolean("neoforge.enableGameTest")) {
+            return true;
+        }
+        String namespaces = System.getProperty("neoforge.enabledGameTestNamespaces", "");
+        if (namespaces.isBlank()) {
+            return false;
+        }
+        for (String ns : namespaces.split(",")) {
+            if (SekCLib.MOD_ID.equals(ns.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void register(IEventBus modEventBus) {
         if (!isGameTestEnabled()) {
             return;
         }
+        com.sekwah.sekclib.network.SekCPacketHandler.setSender(new com.sekwah.sekclib.network.SekCPacketHandler.PacketSender() {
+            @Override
+            public void sendToPlayer(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload, ServerPlayer player) {
+                com.sekwah.sekclib.network.SekCPacketHandler.DEFAULT_SENDER.sendToPlayer(payload, player);
+            }
+
+            @Override
+            public void sendToAll(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
+                try {
+                    com.sekwah.sekclib.network.SekCPacketHandler.DEFAULT_SENDER.sendToAll(payload);
+                } catch (UnsupportedOperationException ignored) {
+                    // Mock GameTest players without NeoForge channels are skipped.
+                }
+            }
+
+            @Override
+            public void sendToTracking(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload, LivingEntity entity) {
+                try {
+                    com.sekwah.sekclib.network.SekCPacketHandler.DEFAULT_SENDER.sendToTracking(payload, entity);
+                } catch (UnsupportedOperationException ignored) {
+                    // Mock GameTest players without NeoForge channels are skipped.
+                }
+            }
+
+            @Override
+            public void sendToTrackingAndSelf(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload, LivingEntity entity) {
+                try {
+                    com.sekwah.sekclib.network.SekCPacketHandler.DEFAULT_SENDER.sendToTrackingAndSelf(payload, entity);
+                } catch (UnsupportedOperationException ignored) {
+                    // Mock GameTest players without NeoForge channels are skipped.
+                }
+            }
+        });
         TEST_ATTACHMENTS.register(modEventBus);
         modEventBus.addListener(SekCLibGameTests::registerCapabilitySync);
         modEventBus.addListener(SekCLibGameTests::registerTestFunctions);

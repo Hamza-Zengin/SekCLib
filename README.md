@@ -8,7 +8,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.3-brightgreen.svg)](https://minecraft.net/)
 [![NeoForge](https://img.shields.io/badge/NeoForge-26.3.0.83+-orange.svg)](https://neoforged.net/)
-[![Version](https://img.shields.io/badge/Version-0.1.0-blue.svg)](https://github.com/Hamza-Zengin/SekCLib/releases)
+[![Version](https://img.shields.io/badge/Version-0.2.0-blue.svg)](https://github.com/Hamza-Zengin/SekCLib/releases)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-25-red.svg)](https://www.oracle.com/java/)
 
@@ -29,7 +29,7 @@
 ## 📦 Features
 
 ### 1. Declarative Capability Sync (`@Sync`)
-Annotate fields in your capability class to automatically track changes and broadcast them to tracking clients:
+Annotate **public** fields in your capability class to automatically track changes and broadcast them to tracking clients:
 
 ```java
 import com.sekwah.sekclib.capabilitysync.annotation.Sync;
@@ -38,11 +38,11 @@ public class MyPlayerData {
 
     // Sync to all tracking clients with a 5-tick minimum cooldown
     @Sync(minTicks = 5, syncGlobally = true)
-    private float mana = 100f;
+    public float mana = 100f;
 
     // Sync only to the owner player (private UI data)
     @Sync(syncGlobally = false)
-    private int secretQuestProgress = 0;
+    public int secretQuestProgress = 0;
 
     public float getMana() { return mana; }
     public void setMana(float mana) { this.mana = mana; }
@@ -56,16 +56,19 @@ public class MyPlayerData {
 - `byte` / `Byte` (`ByteSyncTracker`)
 - `String` (`StringSyncTracker`)
 - `Vec3` (`Vec3SyncTracker`)
-- `ResourceLocation` (`ResourceLocationSyncTracker`)
+- `Identifier` (`IdentifierSyncTracker`)
 - `CompoundTag` (`CompoundTagSyncTracker`)
-- `Set<ResourceLocation>` / `HashSet<ResourceLocation>` (`ResourceLocationSetSyncTracker`)
+- `Set<Identifier>` / `HashSet<Identifier>` (`IdentifierSetSyncTracker`)
 - `Set<String>` / `HashSet<String>` (`StringSetSyncTracker`)
 
 ### 3. Custom Sync Tracker Types
 Register your own serializers for complex objects in your mod:
 
 ```java
-@Mod.EventBusSubscriber(modid = "your_mod_id", bus = Mod.EventBusSubscriber.Bus.MOD)
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+
+@EventBusSubscriber(modid = "your_mod_id")
 public class ModSyncTrackers {
 
     @SubscribeEvent
@@ -109,15 +112,17 @@ MeshDefinition mesh = ModelUtils.createBlankHumanoidMesh();
 ## 🚀 Adding SekCLib as a Dependency
 
 ### Option A: Local Jar (Recommended for FlatDir)
-Place `SekCLib-0.1.0.jar` inside your mod's `libs/` folder:
+Place `SekCLib-0.2.0.jar` inside your mod's `libs/` folder:
 
 ```groovy
 dependencies {
-    implementation files("libs/SekCLib-0.1.0.jar")
+    implementation files("libs/SekCLib-0.2.0.jar")
 }
 ```
 
 ### Option B: Maven / GitHub Packages
+> **Note:** GitHub Packages requires authentication even for public repositories. Set `gpr.user`/`gpr.key` (or `GITHUB_ACTOR`/`GITHUB_TOKEN`) with a GitHub personal access token that has the `read:packages` scope.
+
 ```groovy
 repositories {
     maven {
@@ -131,7 +136,7 @@ repositories {
 }
 
 dependencies {
-    implementation "com.sekwah:sekclib:0.1.0"
+    implementation "com.sekwah:sekclib:0.2.0"
 }
 ```
 
@@ -140,7 +145,7 @@ dependencies {
 [[dependencies.your_mod_id]]
     modId="sekclib"
     type="required"
-    versionRange="[0.1.0,1.0.0)"
+    versionRange="[0.2.0,1.0.0)"
     ordering="AFTER"
     side="BOTH"
 ```
@@ -165,8 +170,8 @@ cd SekCLib
 ```
 
 The resulting jars will be placed in `build/libs/`:
-- `SekCLib-0.1.0.jar` (universal mod jar)
-- `SekCLib-0.1.0-sources.jar` (source code)
+- `SekCLib-0.2.0.jar` (universal mod jar)
+- `SekCLib-0.2.0-sources.jar` (source code)
 
 ---
 

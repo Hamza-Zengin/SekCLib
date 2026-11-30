@@ -3,6 +3,7 @@ package com.sekwah.sekclib.capabilitysync;
 import com.sekwah.sekclib.SekCLib;
 import com.sekwah.sekclib.capabilitysync.annotation.Sync;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerSerializer;
+import com.sekwah.sekclib.network.s2c.ClientCapabilitySyncPacket;
 import com.sekwah.sekclib.registries.SekCLibRegistries;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
@@ -10,19 +11,19 @@ import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.Supplier;
 
 /**
- * Currently only designed for players though if there is demand we can add entity syncing too.
- *
- * Though entities should probably just use DataWatchers.
+ * Registry for capability synchronization entries and serializers.
  */
 public class CapabilitySyncRegistry {
 
     private static final Map<Type, SyncTrackerSerializer> SYNC_TRACKER_SERIALIZER = new HashMap<>();
     private static volatile List<CapabilityEntry> cachedCapabilities;
+    private static volatile boolean cachedHasEntityCapabilities;
 
     public static void registerPlayerCap(Identifier resourceSyncName, AttachmentType<?> attachmentType, Class<?> clazz) {
         registerPlayerCap(resourceSyncName, () -> attachmentType, clazz, null);
@@ -32,30 +33,60 @@ public class CapabilitySyncRegistry {
         registerPlayerCap(resourceSyncName, attachmentType, clazz, null);
     }
 
+    public static void registerEntityCap(Identifier resourceSyncName, AttachmentType<?> attachmentType, Class<?> clazz) {
+        registerCap(resourceSyncName, () -> attachmentType, clazz, null, true);
+    }
+
+    public static void registerEntityCap(Identifier resourceSyncName, Supplier<? extends AttachmentType<?>> attachmentType, Class<?> clazz) {
+        registerCap(resourceSyncName, attachmentType, clazz, null, true);
+    }
+
+    public static void registerEntityCap(Identifier resourceSyncName,
+                                         Supplier<? extends AttachmentType<?>> attachmentType,
+                                         Class<?> clazz,
+                                         RegisterEvent.RegisterHelper<CapabilityEntry> registerHelper) {
+        registerCap(resourceSyncName, attachmentType, clazz, registerHelper, true);
+    }
+
     /**
      * @param resourceSyncName the registry id for client/server sync
      * @param attachmentType   the attachment type supplier to process
      * @param clazz            so that the fields can be pre-grabbed.
      * @param registerHelper   optional RegisterEvent helper for NeoForge registry lifecycle
      */
-    @SuppressWarnings("squid:S3011")
     public static void registerPlayerCap(Identifier resourceSyncName,
                                          Supplier<? extends AttachmentType<?>> attachmentType,
                                          Class<?> clazz,
                                          RegisterEvent.RegisterHelper<CapabilityEntry> registerHelper) {
+        registerCap(resourceSyncName, attachmentType, clazz, registerHelper, false);
+    }
+
+    private static void registerCap(Identifier resourceSyncName,
+                                    Supplier<? extends AttachmentType<?>> attachmentType,
+                                    Class<?> clazz,
+                                    RegisterEvent.RegisterHelper<CapabilityEntry> registerHelper,
+                                    boolean entitySync) {
         List<Field> values = Arrays.stream(clazz.getDeclaredFields())
                 .filter(value -> value.isAnnotationPresent(Sync.class))
                 .sorted(Comparator.comparing(Field::getName)).toList();
-        CapabilityEntry capabilityEntry = new CapabilityEntry(resourceSyncName, attachmentType, clazz);
-        if (registerHelper != null) {
-            registerHelper.register(resourceSyncName, capabilityEntry);
-        } else {
-            Registry.register(SekCLibRegistries.CAPABILITY_REGISTRY, resourceSyncName, capabilityEntry);
+
+        if (values.size() > ClientCapabilitySyncPacket.MAX_SYNC_ENTRIES) {
+            throw new IllegalStateException("Failed to register capability sync for " + resourceSyncName
+                    + ": found " + values.size() + " @Sync fields, exceeding maximum of "
+                    + ClientCapabilitySyncPacket.MAX_SYNC_ENTRIES);
         }
-        cachedCapabilities = null;
+
         List<String> errors = new ArrayList<>();
+        List<SyncEntry> syncEntries = new ArrayList<>(values.size());
         int trackerId = 0;
         for (Field field : values) {
+            boolean validField = true;
+            if (!Modifier.isPublic(field.getModifiers())) {
+                String message = String.format("@Sync field must be public. (Class: %s, Field: %s)", clazz.getName(), field.getName());
+                SekCLib.LOGGER.error(message);
+                errors.add(message);
+                validField = false;
+            }
             Sync sync = field.getAnnotation(Sync.class);
             Type fieldType = field.getGenericType();
             SyncTrackerSerializer serializer = SYNC_TRACKER_SERIALIZER.get(fieldType);
@@ -67,17 +98,20 @@ public class CapabilitySyncRegistry {
                 String message = String.format("@Sync used on unsupported type %s (generic: %s). (Class: %s, Field: %s)", field.getType().getName(), fieldType.getTypeName(), clazz.getName(), field.getName());
                 SekCLib.LOGGER.error(message);
                 errors.add(message);
+                validField = false;
             }
-            try {
-                field.setAccessible(true);
-            } catch (UnsupportedOperationException e) {
-                String message = String.format("Failed to set field accessible. (Class: %s, Field: %s)", clazz.getName(), field.getName());
+            if (!validField) {
+                continue;
+            }
+            if (trackerId >= ClientCapabilitySyncPacket.MAX_SYNC_ENTRIES) {
+                String message = String.format("Exceeded maximum of %d @Sync fields on capability %s", ClientCapabilitySyncPacket.MAX_SYNC_ENTRIES, resourceSyncName);
                 SekCLib.LOGGER.error(message);
                 errors.add(message);
+                break;
             }
             try {
                 SyncEntry entry = new SyncEntry(field.getName(), field, sync.minTicks(), trackerId, sync.syncGlobally(), serializer);
-                capabilityEntry.addSyncEntry(entry);
+                syncEntries.add(entry);
                 trackerId++;
             } catch (IllegalAccessException e) {
                 String message = String.format("There was a problem un-reflecting (Class: %s, Field: %s)", clazz.getName(), field.getName());
@@ -88,6 +122,17 @@ public class CapabilitySyncRegistry {
         if (!errors.isEmpty()) {
             throw new IllegalStateException("Failed to register player capability sync for " + resourceSyncName + ":\n" + String.join("\n", errors));
         }
+
+        CapabilityEntry capabilityEntry = new CapabilityEntry(resourceSyncName, attachmentType, clazz, entitySync);
+        for (SyncEntry entry : syncEntries) {
+            capabilityEntry.addSyncEntry(entry);
+        }
+        if (registerHelper != null) {
+            registerHelper.register(resourceSyncName, capabilityEntry);
+        } else {
+            Registry.register(SekCLibRegistries.CAPABILITY_REGISTRY, resourceSyncName, capabilityEntry);
+        }
+        cachedCapabilities = null;
     }
 
     public static void registerSyncTrackerType(Type type, SyncTrackerSerializer syncTracker) {
@@ -106,6 +151,11 @@ public class CapabilitySyncRegistry {
         return SYNC_TRACKER_SERIALIZER.get(clazz);
     }
 
+    public static boolean hasEntityCapabilities() {
+        getPlayerCapabilities();
+        return cachedHasEntityCapabilities;
+    }
+
     /**
      * @return list of capabilities for syncing later
      */
@@ -114,6 +164,14 @@ public class CapabilitySyncRegistry {
         int registrySize = SekCLibRegistries.CAPABILITY_REGISTRY.size();
         if (cached == null || cached.size() != registrySize) {
             cached = SekCLibRegistries.CAPABILITY_REGISTRY.stream().toList();
+            boolean hasEntity = false;
+            for (CapabilityEntry entry : cached) {
+                if (entry.isEntitySync()) {
+                    hasEntity = true;
+                    break;
+                }
+            }
+            cachedHasEntityCapabilities = hasEntity;
             cachedCapabilities = cached;
         }
         return cached;

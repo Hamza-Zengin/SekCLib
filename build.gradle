@@ -23,7 +23,9 @@ def isRelease = System.getenv("IS_RELEASE") == "true" || (project.hasProperty("i
 
 snapshotName = (branch == null || branch.startsWith("release-please")) ? "SNAPSHOT" : branch
 def githubSha = System.getenv("GITHUB_SHA")
-def shaRef = githubSha != null ? "-${githubSha.substring(0, 8)}" : ""
+def shaRef = (githubSha != null && !githubSha.isEmpty())
+        ? "-${githubSha.length() >= 8 ? githubSha.substring(0, 8) : githubSha}"
+        : ""
 
 println "Branch ${branch}${shaRef} isRelease: '${isRelease}'"
 
@@ -74,7 +76,7 @@ neoForge {
         }
 
         configureEach {
-            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            systemProperty 'neoforge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.DEBUG
         }
     }
@@ -123,6 +125,9 @@ tasks.named('processResources', ProcessResources).configure {
 }
 
 tasks.named('jar', Jar).configure {
+    from file("LICENSE")
+    exclude 'com/sekwah/sekclib/gametest/**'
+    exclude 'data/sekclib/structure/empty.nbt'
     manifest {
         attributes([
                 "Specification-Title"   : project.modid,
@@ -169,7 +174,14 @@ publishing {
 
 def getReleaseChangelog() {
     def changelogFile = file('CHANGELOG.md')
-    def changelog = "## [${changelogFile.text.split('\n## \\[')[1]}\n\n"
+    if (!changelogFile.exists()) {
+        return "Release ${project.version}"
+    }
+    def parts = changelogFile.text.split('\n## \\[')
+    if (parts.length < 2) {
+        return changelogFile.text.trim()
+    }
+    def changelog = "## [${parts[1]}\n\n"
     return changelog
 }
 
@@ -214,40 +226,5 @@ tasks.register('discordupload') {
         } else {
             println("Discord webhook unspecified")
         }
-    }
-}
-
-if (plugins.hasPlugin("com.matthewprenger.cursegradle")) {
-    tasks.curseforge.enabled = System.getenv("CURSE_API") != null
-
-    curseforge {
-        logger.info("Curse api: " + System.getenv("CURSE_API"))
-        if (System.getenv("CURSE_API") != null) {
-            apiKey = System.getenv("CURSE_API")
-        }
-        project {
-            id = project.curse_project_id
-            changelog = getReleaseChangelog()
-            changelogType = 'markdown'
-            releaseType = 'release'
-            addGameVersion '26.3'
-
-            mainArtifact(tasks.named('jar').get()) {
-            }
-            addArtifact srcJar.get()
-        }
-    }
-}
-
-// https://github.com/modrinth/minotaur
-if (plugins.hasPlugin("com.modrinth.minotaur")) {
-    modrinth {
-        token = System.getenv("MODRINTH_TOKEN")
-        projectId = project.modrinth_slug
-        versionType = "release"
-        uploadFile = tasks.named('jar')
-        additionalFiles = [srcJar]
-        gameVersions = ["26.3"]
-        changelog = getReleaseChangelog()
     }
 }

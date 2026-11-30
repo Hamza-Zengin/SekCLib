@@ -38,4 +38,22 @@ public class RegisterCapabilitySyncEvent extends Event implements IModBusEvent {
         registerPlayerCap(resourceSyncName, () -> attachmentType, clazz);
     }
 
+    /**
+     * @param resourceSyncName - This is needed to help sync with the client.
+     * @param attachmentType   - Supplier of the attachment type to pull the data from.
+     * @param clazz            - The class to pull the annotation data from.
+     */
+    public void registerEntityCap(Identifier resourceSyncName, Supplier<? extends AttachmentType<?>> attachmentType, Class<?> clazz) {
+        CapabilitySyncRegistry.registerEntityCap(resourceSyncName, attachmentType, clazz, this.registerHelper);
+    }
+
+    /**
+     * @param resourceSyncName - This is needed to help sync with the client.
+     * @param attachmentType   - The attachment type to pull the data from.
+     * @param clazz            - The class to pull the annotation data from.
+     */
+    public void registerEntityCap(Identifier resourceSyncName, AttachmentType<?> attachmentType, Class<?> clazz) {
+        registerEntityCap(resourceSyncName, () -> attachmentType, clazz);
+    }
+
 }

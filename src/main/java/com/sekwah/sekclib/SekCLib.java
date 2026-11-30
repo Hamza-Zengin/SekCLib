@@ -1,7 +1,6 @@
 package com.sekwah.sekclib;
 
 import com.sekwah.sekclib.capabilitysync.capability.SyncDataCapabilityHandler;
-import com.sekwah.sekclib.gametest.SekCLibGameTests;
 import com.sekwah.sekclib.registries.SekCLibRegistries;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -20,7 +19,37 @@ public class SekCLib {
         SyncDataCapabilityHandler.ATTACHMENT_TYPES.register(modEventBus);
         modEventBus.addListener(SekCLibRegistries::registerRegistries);
         modEventBus.addListener(SekCLibRegistries::registerCapabilityEntries);
-        SekCLibGameTests.register(modEventBus);
+        registerGameTestsIfEnabled(modEventBus);
+    }
+
+    private static void registerGameTestsIfEnabled(IEventBus modEventBus) {
+        if (!isGameTestEnabled()) {
+            return;
+        }
+        try {
+            Class<?> gameTests = Class.forName("com.sekwah.sekclib.gametest.SekCLibGameTests");
+            gameTests.getMethod("register", IEventBus.class).invoke(null, modEventBus);
+        } catch (ClassNotFoundException ignored) {
+            // GameTest classes are excluded from production JARs.
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to register SekCLib GameTests", e);
+        }
+    }
+
+    private static boolean isGameTestEnabled() {
+        if (Boolean.getBoolean("neoforge.enableGameTest")) {
+            return true;
+        }
+        String namespaces = System.getProperty("neoforge.enabledGameTestNamespaces", "");
+        if (namespaces.isBlank()) {
+            return false;
+        }
+        for (String ns : namespaces.split(",")) {
+            if (MOD_ID.equals(ns.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
 }

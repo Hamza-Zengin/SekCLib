@@ -9,6 +9,8 @@ At the moment we only have plans to support Minecraft 26.3 and NeoForge (ModDevG
 If you want older versions of Minecraft please check if the features you need are already supported in older releases.
 
 ## build.gradle (Maven / GitHub Packages)
+> **Note:** GitHub Packages requires authentication even for public repositories. Set `gpr.user`/`gpr.key` (or `GITHUB_ACTOR`/`GITHUB_TOKEN`) with a GitHub personal access token that has the `read:packages` scope.
+
 ```groovy
 repositories {
     maven {
@@ -22,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation "com.sekwah:sekclib:0.1.0"
+    implementation "com.sekwah:sekclib:0.2.0"
 }
 ```
 Don't forget to also add the entry to your `META-INF/neoforge.mods.toml` file too.
@@ -30,7 +32,7 @@ Don't forget to also add the entry to your `META-INF/neoforge.mods.toml` file to
 [[dependencies.your_mod_id]]
     modId="sekclib"
     type="required"
-    versionRange="[0.1.0,1.0.0)"
+    versionRange="[0.2.0,1.0.0)"
     ordering="AFTER"
     side="BOTH"
 ```
@@ -43,7 +45,7 @@ I only ask that you list it as an embedded library on Curse or Modrinth. (lets m
 
 ```groovy
 dependencies {
-    implementation "com.sekwah:sekclib:0.1.0"
-    jarJar("com.sekwah:sekclib:0.1.0")
+    implementation "com.sekwah:sekclib:0.2.0"
+    jarJar("com.sekwah:sekclib:0.2.0")
 }
 ```

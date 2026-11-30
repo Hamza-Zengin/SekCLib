@@ -5,11 +5,10 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Sync structure
- * boolean isNull
- * double posX
- * double posX
- * double posX
+ * Sync structure:
+ * double x
+ * double y
+ * double z
  */
 public class Vec3SyncTracker implements SyncTrackerSerializer<Vec3> {
 

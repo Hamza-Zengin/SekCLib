@@ -7,6 +7,7 @@ import com.sekwah.sekclib.capabilitysync.broadcaster.CapabilityInfo;
 import com.sekwah.sekclib.capabilitysync.tracker.ISyncTrackerData;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerData;
 import com.sekwah.sekclib.registries.SekCLibRegistries;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -37,7 +38,7 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
     public static final StreamCodec<FriendlyByteBuf, ClientCapabilitySyncPacket> STREAM_CODEC =
             StreamCodec.ofMember(ClientCapabilitySyncPacket::encode, ClientCapabilitySyncPacket::decode);
 
-    private static final int MAX_SYNC_ENTRIES = 256;
+    public static final int MAX_SYNC_ENTRIES = 256;
 
     private final int entityId;
     public List<CapabilityInfo> capabilityData;
@@ -51,7 +52,11 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
      * @param includePrivate - should include non global tags
      */
     public ClientCapabilitySyncPacket(LivingEntity entity, List<CapabilityInfo> capabilityData, boolean includePrivate) {
-        this.entityId = entity.getId();
+        this(entity.getId(), capabilityData, includePrivate);
+    }
+
+    public ClientCapabilitySyncPacket(int entityId, List<CapabilityInfo> capabilityData, boolean includePrivate) {
+        this.entityId = entityId;
         this.capabilityData = new ArrayList<>(capabilityData);
         this.includePrivate = includePrivate;
         if (!includePrivate) {
@@ -74,11 +79,19 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
     }
 
     public static void encodeSyncTrackers(List<ISyncTrackerData> trackers, FriendlyByteBuf outBuffer) {
+        if (trackers.size() > MAX_SYNC_ENTRIES) {
+            throw new IllegalArgumentException("Sync tracker count " + trackers.size() + " exceeds max " + MAX_SYNC_ENTRIES);
+        }
         for (ISyncTrackerData tracker : trackers) {
-            outBuffer.writeByte(tracker.getSyncEntry().getTrackerId());
-            outBuffer.writeBoolean(tracker.getSendValue() != null);
-            if (tracker.getSendValue() != null) {
-                tracker.getSyncEntry().getSerializer().encode(tracker.getSendValue(), outBuffer);
+            int trackerId = tracker.getSyncEntry().getTrackerId();
+            if (trackerId < 0 || trackerId >= MAX_SYNC_ENTRIES) {
+                throw new IllegalArgumentException("Tracker id " + trackerId + " out of valid range 0..255");
+            }
+            outBuffer.writeByte(trackerId);
+            Object sendValue = tracker.getSendValue();
+            outBuffer.writeBoolean(sendValue != null);
+            if (sendValue != null) {
+                tracker.getSyncEntry().getSerializer().encode(sendValue, outBuffer);
             }
         }
     }
@@ -119,7 +132,7 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
             if (hasData) {
                 try {
                     data = tracker.getSerializer().decode(inBuffer);
-                } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+                } catch (IndexOutOfBoundsException | IllegalArgumentException | DecoderException e) {
                     SekCLib.LOGGER.warn("Failed to decode sync tracker {} payload: {}", trackerId, e.getMessage());
                     inBuffer.skipBytes(inBuffer.readableBytes());
                     return syncTrackerDataList;
@@ -131,12 +144,18 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
     }
 
     public static void encode(ClientCapabilitySyncPacket msg, FriendlyByteBuf outBuffer) {
+        if (msg.capabilityData.size() > MAX_SYNC_ENTRIES) {
+            throw new IllegalArgumentException("Capability count " + msg.capabilityData.size() + " exceeds max " + MAX_SYNC_ENTRIES);
+        }
         outBuffer.writeInt(msg.entityId);
         outBuffer.writeInt(msg.capabilityData.size());
         for (CapabilityInfo capInfo : msg.capabilityData) {
             outBuffer.writeInt(capInfo.capabilityId);
             int count = capInfo.changedEntries.size();
             if (msg.includePrivate) count += capInfo.changedPrivateEntries.size();
+            if (count > MAX_SYNC_ENTRIES) {
+                throw new IllegalArgumentException("Sync tracker count " + count + " exceeds max " + MAX_SYNC_ENTRIES);
+            }
             outBuffer.writeInt(count);
 
             encodeSyncTrackers(capInfo.changedEntries, outBuffer);

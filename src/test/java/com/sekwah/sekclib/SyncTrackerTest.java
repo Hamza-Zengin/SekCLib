@@ -56,13 +56,14 @@ public class SyncTrackerTest {
         assertTrue(tracker.shouldSend(10.25f, 10.0f));
         assertTrue(tracker.shouldSend(9.85f, 10.0f));
 
-        // Critical min boundary condition (e.g. chakra / stamina depleted to 0.0f):
-        // Even if diff is small (0.05f < 0.1f), reaching 0.0f boundary MUST trigger sync
-        assertTrue(tracker.shouldSend(0.0f, 0.05f));
-        assertFalse(tracker.shouldSend(0.0f, 0.0f));
+        // Default FloatSyncTracker is unbounded: small negative deltas must not trigger sync
+        assertFalse(tracker.shouldSend(-5.05f, -5.0f));
+        assertFalse(tracker.shouldSend(0.0f, 0.05f));
 
-        // Custom bounds (min = 0.0f, max = 100.0f)
+        // Custom bounds (min = 0.0f, max = 100.0f): reaching min or max MUST trigger sync even for small diffs
         FloatSyncTracker boundedTracker = new FloatSyncTracker(0.0f, 100.0f);
+        assertTrue(boundedTracker.shouldSend(0.0f, 0.05f));   // Reaching min boundary
+        assertFalse(boundedTracker.shouldSend(0.0f, 0.0f));
         assertTrue(boundedTracker.shouldSend(100.0f, 99.95f)); // Reaching max boundary
         assertFalse(boundedTracker.shouldSend(50.05f, 50.0f));  // Mid-range change below threshold
     }
@@ -219,9 +220,13 @@ public class SyncTrackerTest {
         assertNotSame(set, cloned);
         assertEquals(set, cloned);
 
-        // Test decode bounds check
+        // Test null sentinel (-1) and decode bounds check
+        FriendlyByteBuf nullBuf = new FriendlyByteBuf(Unpooled.buffer());
+        nullBuf.writeInt(-1);
+        assertNull(tracker.decode(nullBuf));
+
         FriendlyByteBuf invalidBuf = new FriendlyByteBuf(Unpooled.buffer());
-        invalidBuf.writeInt(-1);
+        invalidBuf.writeInt(-5);
         assertTrue(tracker.decode(invalidBuf).isEmpty());
 
         FriendlyByteBuf excessiveBuf = new FriendlyByteBuf(Unpooled.buffer());

@@ -1,6 +1,7 @@
 package com.sekwah.sekclib.capabilitysync.capability;
 
 import com.sekwah.sekclib.SekCLib;
+import com.sekwah.sekclib.capabilitysync.CapabilitySyncRegistry;
 import com.sekwah.sekclib.capabilitysync.broadcaster.CapabilityBroadcaster;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -67,6 +68,9 @@ public class SyncDataCapabilityHandler {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void entityLivingUpdate(EntityTickEvent.Post event) {
+        if (!CapabilitySyncRegistry.hasEntityCapabilities()) {
+            return;
+        }
         if (event.getEntity() instanceof LivingEntity entity && !(entity instanceof Player) && !entity.level().isClientSide()) {
             CapabilityBroadcaster.checkCapData(entity);
         }
