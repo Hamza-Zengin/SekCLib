@@ -3,8 +3,6 @@ package com.sekwah.sekclib.capabilitysync.tracker.implemented;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerSerializer;
 import net.minecraft.network.FriendlyByteBuf;
 
-import java.util.Objects;
-
 public class FloatSyncTracker implements SyncTrackerSerializer<Float> {
 
     public static final float MIN_SYNC_DIFF = 0.1f;
@@ -66,13 +64,21 @@ public class FloatSyncTracker implements SyncTrackerSerializer<Float> {
         if (currentIsNaN) {
             return false;
         }
-        if (Objects.equals(currentValue, sendValue)) {
+        float cur = currentValue == 0.0f ? 0.0f : currentValue;
+        float sent = sendValue == 0.0f ? 0.0f : sendValue;
+        if (Float.compare(cur, sent) == 0) {
             return false;
         }
-        // Always sync when reaching the configured min or max bounds
-        if (this.useBounds && (currentValue <= this.min || currentValue >= this.max)) {
-            return true;
+        // Force-sync when reaching min/max bounds on transition, or when change meets minSyncDiff
+        if (this.useBounds) {
+            float minDiff = getMinSyncDiff();
+            if (cur <= this.min) {
+                return !(sent <= this.min && Math.abs(cur - sent) < minDiff);
+            }
+            if (cur >= this.max) {
+                return !(sent >= this.max && Math.abs(cur - sent) < minDiff);
+            }
         }
-        return Math.abs(currentValue - sendValue) >= getMinSyncDiff();
+        return Math.abs(cur - sent) >= getMinSyncDiff();
     }
 }

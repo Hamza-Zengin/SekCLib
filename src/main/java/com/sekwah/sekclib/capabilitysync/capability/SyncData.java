@@ -28,7 +28,10 @@ public class SyncData implements ISyncData {
     }
 
     public void ensureTrackers(LivingEntity entity) {
-        Collection<CapabilityEntry> capabilities = CapabilitySyncRegistry.getPlayerCapabilities();
+        if (entity == null) {
+            return;
+        }
+        Collection<CapabilityEntry> capabilities = CapabilitySyncRegistry.getCapabilitiesForEntity(entity);
         if (trackedEntries.size() >= capabilities.size()) {
             return;
         }

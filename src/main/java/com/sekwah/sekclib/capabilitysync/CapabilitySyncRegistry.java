@@ -7,6 +7,8 @@ import com.sekwah.sekclib.network.s2c.ClientCapabilitySyncPacket;
 import com.sekwah.sekclib.registries.SekCLibRegistries;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
@@ -23,6 +25,8 @@ public class CapabilitySyncRegistry {
 
     private static final Map<Type, SyncTrackerSerializer> SYNC_TRACKER_SERIALIZER = new HashMap<>();
     private static volatile List<CapabilityEntry> cachedCapabilities;
+    private static volatile List<CapabilityEntry> cachedPlayerCapabilities = Collections.emptyList();
+    private static volatile List<CapabilityEntry> cachedEntityCapabilities = Collections.emptyList();
     private static volatile boolean cachedHasEntityCapabilities;
 
     public static void registerPlayerCap(Identifier resourceSyncName, AttachmentType<?> attachmentType, Class<?> clazz) {
@@ -156,6 +160,37 @@ public class CapabilitySyncRegistry {
         return cachedHasEntityCapabilities;
     }
 
+    public static Collection<CapabilityEntry> getPlayerOnlyCapabilities() {
+        getPlayerCapabilities();
+        return cachedPlayerCapabilities;
+    }
+
+    public static Collection<CapabilityEntry> getEntityCapabilities() {
+        getPlayerCapabilities();
+        return cachedEntityCapabilities;
+    }
+
+    public static Collection<CapabilityEntry> getCapabilitiesForEntity(LivingEntity entity) {
+        if (entity == null) {
+            return Collections.emptyList();
+        }
+        return entity instanceof Player ? getPlayerOnlyCapabilities() : getEntityCapabilities();
+    }
+
+    public static List<CapabilityEntry> filterCapabilitiesForEntity(LivingEntity entity, Collection<CapabilityEntry> capabilities) {
+        if (entity == null || capabilities == null || capabilities.isEmpty()) {
+            return Collections.emptyList();
+        }
+        boolean isPlayer = entity instanceof Player;
+        List<CapabilityEntry> filtered = new ArrayList<>();
+        for (CapabilityEntry entry : capabilities) {
+            if (isPlayer != entry.isEntitySync()) {
+                filtered.add(entry);
+            }
+        }
+        return filtered;
+    }
+
     /**
      * @return list of capabilities for syncing later
      */
@@ -163,17 +198,30 @@ public class CapabilitySyncRegistry {
         List<CapabilityEntry> cached = cachedCapabilities;
         int registrySize = SekCLibRegistries.CAPABILITY_REGISTRY.size();
         if (cached == null || cached.size() != registrySize) {
-            cached = SekCLibRegistries.CAPABILITY_REGISTRY.stream().toList();
-            boolean hasEntity = false;
-            for (CapabilityEntry entry : cached) {
-                if (entry.isEntitySync()) {
-                    hasEntity = true;
-                    break;
-                }
-            }
-            cachedHasEntityCapabilities = hasEntity;
-            cachedCapabilities = cached;
+            rebuildCapabilityCache(registrySize);
+            cached = cachedCapabilities;
         }
         return cached;
+    }
+
+    private static synchronized void rebuildCapabilityCache(int expectedRegistrySize) {
+        List<CapabilityEntry> current = cachedCapabilities;
+        if (current != null && current.size() == expectedRegistrySize) {
+            return;
+        }
+        List<CapabilityEntry> all = SekCLibRegistries.CAPABILITY_REGISTRY.stream().toList();
+        List<CapabilityEntry> playerOnly = new ArrayList<>();
+        List<CapabilityEntry> entityOnly = new ArrayList<>();
+        for (CapabilityEntry entry : all) {
+            if (entry.isEntitySync()) {
+                entityOnly.add(entry);
+            } else {
+                playerOnly.add(entry);
+            }
+        }
+        cachedPlayerCapabilities = List.copyOf(playerOnly);
+        cachedEntityCapabilities = List.copyOf(entityOnly);
+        cachedHasEntityCapabilities = !entityOnly.isEmpty();
+        cachedCapabilities = all;
     }
 }

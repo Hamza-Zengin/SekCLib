@@ -118,14 +118,14 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
             if (inBuffer.readableBytes() < 2) {
                 SekCLib.LOGGER.warn("Received truncated sync tracker entry ({} bytes remaining)", inBuffer.readableBytes());
                 inBuffer.skipBytes(inBuffer.readableBytes());
-                return syncTrackerDataList;
+                return Collections.emptyList();
             }
             int trackerId = inBuffer.readUnsignedByte();
             boolean hasData = inBuffer.readBoolean();
             if (capability == null || trackerId < 0 || trackerId >= capability.getSyncEntries().size()) {
                 SekCLib.LOGGER.warn("Invalid tracker id: {} for capability", trackerId);
                 inBuffer.skipBytes(inBuffer.readableBytes());
-                return syncTrackerDataList;
+                return Collections.emptyList();
             }
             SyncEntry tracker = capability.getSyncEntries().get(trackerId);
             Object data = null;
@@ -135,7 +135,7 @@ public class ClientCapabilitySyncPacket implements CustomPacketPayload {
                 } catch (IndexOutOfBoundsException | IllegalArgumentException | DecoderException e) {
                     SekCLib.LOGGER.warn("Failed to decode sync tracker {} payload: {}", trackerId, e.getMessage());
                     inBuffer.skipBytes(inBuffer.readableBytes());
-                    return syncTrackerDataList;
+                    return Collections.emptyList();
                 }
             }
             syncTrackerDataList.add(new SyncTrackerData(tracker, data));

@@ -47,6 +47,8 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: 25
+      - name: Run GameTests
+        run: ./gradlew runGameTestServer
       - name: Build and publish (release)
         env:
           CURSE_API: ${{ secrets.CURSE_API }}

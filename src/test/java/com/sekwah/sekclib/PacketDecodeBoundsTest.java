@@ -10,6 +10,7 @@ import com.sekwah.sekclib.network.s2c.ClientCapabilitySyncPacket;
 import com.sekwah.sekclib.network.s2c.ClientVelocityPacket;
 import com.sekwah.sekclib.registries.SekCLibRegistries;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.Registry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
@@ -169,7 +170,7 @@ public class PacketDecodeBoundsTest {
         FriendlyByteBuf invalidIdBuf = new FriendlyByteBuf(Unpooled.buffer());
         invalidIdBuf.writeInt(-2);
         invalidIdBuf.writeInt(999);
-        assertTrue(idTracker.decode(invalidIdBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> idTracker.decode(invalidIdBuf));
         assertEquals(0, invalidIdBuf.readableBytes());
 
         FriendlyByteBuf emptyIdBuf = new FriendlyByteBuf(Unpooled.buffer());
@@ -182,7 +183,7 @@ public class PacketDecodeBoundsTest {
         FriendlyByteBuf excessiveStrBuf = new FriendlyByteBuf(Unpooled.buffer());
         excessiveStrBuf.writeInt(9999);
         excessiveStrBuf.writeUtf("trailing");
-        assertTrue(strTracker.decode(excessiveStrBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> strTracker.decode(excessiveStrBuf));
         assertEquals(0, excessiveStrBuf.readableBytes());
 
         FriendlyByteBuf emptyStrBuf = new FriendlyByteBuf(Unpooled.buffer());

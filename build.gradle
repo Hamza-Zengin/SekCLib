@@ -145,6 +145,8 @@ def srcJar = tasks.register('srcJar', Jar) {
     from sourceSets.main.allSource
     archiveClassifier = 'sources'
     from file("LICENSE")
+    exclude 'com/sekwah/sekclib/gametest/**'
+    exclude 'data/sekclib/structure/empty.nbt'
 }
 
 tasks.named('assemble').configure {

@@ -37,7 +37,7 @@ public class CapabilityBroadcaster {
      * @return true if at least one synced capability attachment is present on the entity
      */
     public static boolean hasAnySyncedCapability(LivingEntity entity) {
-        return hasAnySyncedCapability(entity, CapabilitySyncRegistry.getPlayerCapabilities());
+        return hasAnySyncedCapability(entity, CapabilitySyncRegistry.getCapabilitiesForEntity(entity));
     }
 
     public static boolean hasAnySyncedCapability(IAttachmentHolder holder, Collection<CapabilityEntry> capabilities) {
@@ -114,7 +114,7 @@ public class CapabilityBroadcaster {
         return collectEntries(
                 entity,
                 SyncDataCapabilityHandler.SYNC_DATA.get(),
-                CapabilitySyncRegistry.getPlayerCapabilities(),
+                CapabilitySyncRegistry.getCapabilitiesForEntity(entity),
                 SekCLibRegistries.CAPABILITY_REGISTRY::getId,
                 returnAll,
                 includePrivate,
@@ -218,8 +218,29 @@ public class CapabilityBroadcaster {
      * @param entity - what player to get the data off to check the syncing.
      */
     public static void broadcastCapChanges(LivingEntity entity, boolean sendAll) {
+        if (entity == null) {
+            return;
+        }
+        broadcastCapChanges(
+                entity,
+                SyncDataCapabilityHandler.SYNC_DATA.get(),
+                CapabilitySyncRegistry.getCapabilitiesForEntity(entity),
+                SekCLibRegistries.CAPABILITY_REGISTRY::getId,
+                sendAll
+        );
+    }
 
-        List<CapabilityInfo> dataToSend = collectEntries(entity, sendAll);
+    public static void broadcastCapChanges(LivingEntity entity,
+                                           AttachmentType<SyncData> syncDataType,
+                                           Collection<CapabilityEntry> capabilities,
+                                           ToIntFunction<CapabilityEntry> capabilityIdLookup,
+                                           boolean sendAll) {
+        if (entity == null) {
+            return;
+        }
+        List<CapabilityInfo> dataToSend = collectEntries(
+                entity, syncDataType, capabilities, capabilityIdLookup, sendAll, true, sendAll
+        );
 
         if (dataToSend.isEmpty()) {
             return;
@@ -264,6 +285,24 @@ public class CapabilityBroadcaster {
             }
         }
 
+        if (!sendAll) {
+            clearMarkedForSend(entity, syncDataType);
+        }
+    }
+
+    private static void clearMarkedForSend(LivingEntity entity, AttachmentType<SyncData> syncDataType) {
+        if (!entity.hasData(syncDataType)) {
+            return;
+        }
+        SyncData syncData = entity.getData(syncDataType);
+        boolean isPlayer = entity instanceof ServerPlayer;
+        for (CapabilityTracker capTracker : syncData.getCapabilityTrackers()) {
+            for (SyncTracker syncTracker : capTracker.getSyncTrackers()) {
+                if (isPlayer || syncTracker.getSyncEntry().isSyncGlobally()) {
+                    syncTracker.clearMarkedForSend();
+                }
+            }
+        }
     }
 
     public static void broadcastCapToPlayer(LivingEntity entity, ServerPlayer player) {

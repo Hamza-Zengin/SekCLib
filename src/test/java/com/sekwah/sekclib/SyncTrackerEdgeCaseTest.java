@@ -248,4 +248,105 @@ public class SyncTrackerEdgeCaseTest {
                 "Failed >256 fields registration must not leave partial entry in registry");
         assertEquals(sizeBefore, SekCLibRegistries.CAPABILITY_REGISTRY.size());
     }
+
+    @Test
+    void testSetSyncTrackersThrowDecoderExceptionOnInvalidSizesAndDrainBuffer() {
+        StringSetSyncTracker strTracker = new StringSetSyncTracker();
+        IdentifierSetSyncTracker idTracker = new IdentifierSetSyncTracker();
+
+        for (int badSize : new int[]{-5, 257}) {
+            FriendlyByteBuf strBuf = new FriendlyByteBuf(Unpooled.buffer());
+            strBuf.writeInt(badSize);
+            strBuf.writeUtf("trailing");
+            assertThrows(DecoderException.class, () -> strTracker.decode(strBuf));
+            assertEquals(0, strBuf.readableBytes(), "Invalid StringSet size " + badSize + " should drain buffer");
+
+            FriendlyByteBuf idBuf = new FriendlyByteBuf(Unpooled.buffer());
+            idBuf.writeInt(badSize);
+            idBuf.writeInt(1234);
+            assertThrows(DecoderException.class, () -> idTracker.decode(idBuf));
+            assertEquals(0, idBuf.readableBytes(), "Invalid IdentifierSet size " + badSize + " should drain buffer");
+        }
+    }
+
+    @Test
+    void testDecodeSyncTrackersRejectsPartialEntriesOnMidStreamCorruption() throws Exception {
+        CapabilityEntry entry = new CapabilityEntry(
+                Identifier.fromNamespaceAndPath("sekclib", "mid_stream_corrupt_cap"),
+                () -> null,
+                DecoderTestCap.class
+        );
+        entry.addSyncEntry(new SyncEntry("trailingInt", DecoderTestCap.class.getField("trailingInt"), 0, 0, true, new IntSyncTracker()));
+        entry.addSyncEntry(new SyncEntry("strSet", DecoderTestCap.class.getField("strSet"), 0, 1, true, new StringSetSyncTracker()));
+
+        // Entry 0 is valid (int = 123), Entry 1 has invalid set size 257 -> entire tracker list must be rejected
+        FriendlyByteBuf corruptSetBuf = new FriendlyByteBuf(Unpooled.buffer());
+        corruptSetBuf.writeInt(2); // trackerCount
+        corruptSetBuf.writeByte(0);
+        corruptSetBuf.writeBoolean(true);
+        corruptSetBuf.writeInt(123);
+        corruptSetBuf.writeByte(1);
+        corruptSetBuf.writeBoolean(true);
+        corruptSetBuf.writeInt(257);
+        corruptSetBuf.writeUtf("unreached");
+
+        List<ISyncTrackerData> decodedFromCorruptSet = ClientCapabilitySyncPacket.decodeSyncTrackers(entry, corruptSetBuf);
+        assertTrue(decodedFromCorruptSet.isEmpty(), "Mid-stream DecoderException must not return partial trackers");
+        assertEquals(0, corruptSetBuf.readableBytes());
+
+        // Same corruption inside full packet decode: no partial CapabilityInfo should be emitted
+        int capId = 7;
+        FriendlyByteBuf packetBuf = new FriendlyByteBuf(Unpooled.buffer());
+        packetBuf.writeInt(42); // entityId
+        packetBuf.writeInt(1);  // capCount
+        packetBuf.writeInt(capId);
+        packetBuf.writeInt(2);  // trackerCount
+        packetBuf.writeByte(0);
+        packetBuf.writeBoolean(true);
+        packetBuf.writeInt(123);
+        packetBuf.writeByte(1);
+        packetBuf.writeBoolean(true);
+        packetBuf.writeInt(-5);
+
+        ClientCapabilitySyncPacket packet = ClientCapabilitySyncPacket.decode(packetBuf, id -> id == capId ? entry : null);
+        assertTrue(packet.capabilityData.isEmpty(), "Corrupted capability entry must not add partial CapabilityInfo");
+        assertEquals(0, packetBuf.readableBytes());
+
+        // Entry 0 valid, Entry 1 truncated mid-header
+        FriendlyByteBuf truncatedMidBuf = new FriendlyByteBuf(Unpooled.buffer());
+        truncatedMidBuf.writeInt(2);
+        truncatedMidBuf.writeByte(0);
+        truncatedMidBuf.writeBoolean(true);
+        truncatedMidBuf.writeInt(99);
+        truncatedMidBuf.writeByte(1); // missing hasData boolean
+
+        List<ISyncTrackerData> decodedTruncated = ClientCapabilitySyncPacket.decodeSyncTrackers(entry, truncatedMidBuf);
+        assertTrue(decodedTruncated.isEmpty(), "Mid-stream truncation must not return partial trackers");
+        assertEquals(0, truncatedMidBuf.readableBytes());
+    }
+
+    @Test
+    void testFloatSyncTrackerSignedZeroAndBoundedSubDiffSuppression() {
+        FloatSyncTracker unbounded = new FloatSyncTracker();
+        assertFalse(unbounded.shouldSend(-0.0f, 0.0f));
+        assertFalse(unbounded.shouldSend(0.0f, -0.0f));
+
+        FloatSyncTracker bounded = new FloatSyncTracker(0.0f, 100.0f);
+        assertFalse(bounded.shouldSend(-0.0f, 0.0f), "-0.0f and +0.0f at min bound must not sync");
+        assertFalse(bounded.shouldSend(0.0f, -0.0f), "+0.0f and -0.0f at min bound must not sync");
+
+        // Transition onto min/max bound still syncs even for sub-threshold diffs
+        assertTrue(bounded.shouldSend(0.0f, 0.05f));
+        assertTrue(bounded.shouldSend(100.0f, 99.95f));
+
+        // Repeated values already at/beyond the same bound with sub-MIN_SYNC_DIFF change must be suppressed
+        assertFalse(bounded.shouldSend(-0.02f, 0.0f));
+        assertFalse(bounded.shouldSend(-0.05f, -0.02f));
+        assertFalse(bounded.shouldSend(100.04f, 100.0f));
+        assertFalse(bounded.shouldSend(100.08f, 100.04f));
+
+        // Meaningful out-of-bounds changes (>= MIN_SYNC_DIFF) still sync
+        assertTrue(bounded.shouldSend(-0.2f, 0.0f));
+        assertTrue(bounded.shouldSend(100.2f, 100.0f));
+    }
 }

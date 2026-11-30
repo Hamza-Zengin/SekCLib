@@ -15,6 +15,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.attachment.IAttachmentHolder;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -37,38 +38,48 @@ public class ClientPayloadHandler {
             }
             Entity entity = level.getEntity(msg.getEntityId());
             if (entity instanceof LivingEntity livingEntity) {
-                for (CapabilityInfo capInfo : msg.capabilityData) {
-                    if (capInfo.capability == null) {
-                        continue;
-                    }
-                    AttachmentType<?> attachmentType = capInfo.capability.getAttachmentType();
-                    if (attachmentType == null) {
-                        continue;
-                    }
-                    Object targetCap = livingEntity.getData(attachmentType);
-                    if (targetCap == null) {
-                        continue;
-                    }
-                    List<SyncEntry> syncEntries = capInfo.capability.getSyncEntries();
-                    for (ISyncTrackerData syncTrackerData : capInfo.changedEntries) {
-                        int trackerId = syncTrackerData.getSyncEntry().getTrackerId();
-                        if (trackerId < 0 || trackerId >= syncEntries.size()) {
-                            continue;
-                        }
-                        SyncEntry syncEntry = syncEntries.get(trackerId);
-                        try {
-                            Object syncValue = syncTrackerData.getSendValue();
-                            if (syncTrackerData.getSyncEntry().getSerializer() instanceof SyncTrackerUpdater updater) {
-                                syncValue = updater.updateTracker(syncValue, syncEntry.getValue(targetCap));
-                            }
-                            syncEntry.setValue(targetCap, syncValue);
-                        } catch (Throwable e) {
-                            SekCLib.LOGGER.error("There was a problem setting a value", e);
-                        }
-                    }
-                }
+                applyCapabilitySync(livingEntity, msg);
             }
         });
+    }
+
+    public static void applyCapabilitySync(final IAttachmentHolder entity, final ClientCapabilitySyncPacket msg) {
+        if (entity == null || msg == null || msg.capabilityData == null) {
+            return;
+        }
+        for (CapabilityInfo capInfo : msg.capabilityData) {
+            if (capInfo == null || capInfo.capability == null) {
+                continue;
+            }
+            AttachmentType<?> attachmentType = capInfo.capability.getAttachmentType();
+            if (attachmentType == null) {
+                continue;
+            }
+            Object targetCap = entity.getData(attachmentType);
+            if (targetCap == null) {
+                continue;
+            }
+            List<SyncEntry> syncEntries = capInfo.capability.getSyncEntries();
+            for (ISyncTrackerData syncTrackerData : capInfo.changedEntries) {
+                if (syncTrackerData == null || syncTrackerData.getSyncEntry() == null) {
+                    continue;
+                }
+                int trackerId = syncTrackerData.getSyncEntry().getTrackerId();
+                if (trackerId < 0 || trackerId >= syncEntries.size()) {
+                    continue;
+                }
+                SyncEntry syncEntry = syncEntries.get(trackerId);
+                try {
+                    Object syncValue = syncTrackerData.getSendValue();
+                    if (syncTrackerData.getSyncEntry().getSerializer() instanceof SyncTrackerUpdater updater) {
+                        syncValue = updater.updateTracker(syncValue, syncEntry.getValue(targetCap));
+                    }
+                    syncEntry.setValue(targetCap, syncValue);
+                } catch (Throwable e) {
+                    SekCLib.LOGGER.error("There was a problem setting a value", e);
+                }
+            }
+        }
     }
 
     public static void handleVelocity(final ClientVelocityPacket msg, final IPayloadContext context) {
