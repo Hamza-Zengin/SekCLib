@@ -24,33 +24,63 @@ public class SekCPacketHandler {
         registrar.playToClient(ClientVelocityPacket.TYPE, ClientVelocityPacket.STREAM_CODEC);
     }
 
-    public static void sendToPlayer(CustomPacketPayload payload, ServerPlayer player) {
-        if (player.connection != null && player.connection.hasChannel(payload)) {
-            PacketDistributor.sendToPlayer(player, payload);
+    public interface PacketSender {
+        void sendToPlayer(CustomPacketPayload payload, ServerPlayer player);
+
+        void sendToAll(CustomPacketPayload payload);
+
+        void sendToTracking(CustomPacketPayload payload, LivingEntity entity);
+
+        void sendToTrackingAndSelf(CustomPacketPayload payload, LivingEntity entity);
+    }
+
+    public static final PacketSender DEFAULT_SENDER = new PacketSender() {
+        @Override
+        public void sendToPlayer(CustomPacketPayload payload, ServerPlayer player) {
+            if (player.connection != null && player.connection.hasChannel(payload)) {
+                PacketDistributor.sendToPlayer(player, payload);
+            }
         }
+
+        @Override
+        public void sendToAll(CustomPacketPayload payload) {
+            PacketDistributor.sendToAllPlayers(payload);
+        }
+
+        @Override
+        public void sendToTracking(CustomPacketPayload payload, LivingEntity entity) {
+            PacketDistributor.sendToPlayersTrackingEntity(entity, payload);
+        }
+
+        @Override
+        public void sendToTrackingAndSelf(CustomPacketPayload payload, LivingEntity entity) {
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity, payload);
+        }
+    };
+
+    private static volatile PacketSender sender = DEFAULT_SENDER;
+
+    public static void setSender(PacketSender packetSender) {
+        sender = packetSender != null ? packetSender : DEFAULT_SENDER;
+    }
+
+    public static void resetSender() {
+        sender = DEFAULT_SENDER;
+    }
+
+    public static void sendToPlayer(CustomPacketPayload payload, ServerPlayer player) {
+        sender.sendToPlayer(payload, player);
     }
 
     public static void sendToAll(CustomPacketPayload payload) {
-        try {
-            PacketDistributor.sendToAllPlayers(payload);
-        } catch (UnsupportedOperationException ignored) {
-            // Clients without the SekCLib channel (e.g., mock test players) are skipped.
-        }
+        sender.sendToAll(payload);
     }
 
     public static void sendToTracking(CustomPacketPayload payload, LivingEntity entity) {
-        try {
-            PacketDistributor.sendToPlayersTrackingEntity(entity, payload);
-        } catch (UnsupportedOperationException ignored) {
-            // Clients without the SekCLib channel (e.g., mock test players) are skipped.
-        }
+        sender.sendToTracking(payload, entity);
     }
 
     public static void sendToTrackingAndSelf(CustomPacketPayload payload, LivingEntity entity) {
-        try {
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity, payload);
-        } catch (UnsupportedOperationException ignored) {
-            // Clients without the SekCLib channel (e.g., mock test players) are skipped.
-        }
+        sender.sendToTrackingAndSelf(payload, entity);
     }
 }

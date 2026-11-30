@@ -17,16 +17,16 @@ This can be used if you can accurately update client side but want to just re-sy
 
 ## Example Code
 
-The following is an example with two supported types of data, and a custom one registered via the RegisterSyncTrackerTypeEvent.
+The following is an example with two supported types of data, and a custom one registered via the `RegisterSyncTrackerTypeEvent`.
+Fields annotated with `@Sync` must be `public`.
 ```java
-
 import com.sekwah.sekclib.capabilitysync.annotation.Sync;
-import net.minecraftforge.common.capabilities.ICapabilityProvider;
+import net.minecraft.resources.Identifier;
 
-public class ExampleCapability implements IExampleCapability, ICapabilityProvider {
+public class ExampleCapability implements IExampleCapability {
 
     @Sync(minTicks = 1)
-    public ResourceLocation currentlyChanneled;
+    public Identifier currentlyChanneled;
 
     @Sync(minTicks = 1)
     public int ticksChanneled;
@@ -39,26 +39,29 @@ public class ExampleCapability implements IExampleCapability, ICapabilityProvide
 
 
 ## Registering a Capability for Syncing
-To register a capability for syncing you will need to listen to the `RegisterCapabilitySyncEvent` on the `MOD` event bus.
+To register a capability for syncing you will need to listen to the `RegisterCapabilitySyncEvent` on the mod event bus.
 
-[Example Code](https://github.com/sekwah41/Naruto-Mod/blob/2a87ced2daa10cf9eaf3c1f2e480a2ea5ddedd3d/src/main/java/com/sekwah/narutomod/NarutoMod.java#L91-L93)
 ```java
-@Mod.EventBusSubscriber(modid = NarutoMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
+import com.sekwah.sekclib.capabilitysync.RegisterCapabilitySyncEvent;
+import net.minecraft.resources.Identifier;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+
+@EventBusSubscriber(modid = NarutoMod.MOD_ID)
 public class NarutoSyncTrackers {
     @SubscribeEvent
     public static void registerCapabilitySync(RegisterCapabilitySyncEvent event) {
         /*
-         * You do not need to use the same resource location as the capability though it makes it easier to keep track of
-         * Provide the capability reference you would pass to .getCapability and the class that implements it.
-         * This is the one you plan to use the @Sync annotations in.
+         * You do not need to use the same Identifier as the attachment though it makes it easier to keep track of.
+         * Provide the attachment supplier and the class that holds the @Sync annotated public fields.
          */
-        event.registerPlayerCap(new ResourceLocation(NarutoMod.MOD_ID, "ninja_data"), NinjaCapabilityHandler.NINJA_DATA, NinjaData.class);
+        event.registerPlayerCap(Identifier.fromNamespaceAndPath(NarutoMod.MOD_ID, "ninja_data"), NinjaCapabilityHandler.NINJA_DATA, NinjaData.class);
     }
 }
 ```
 
 ## @Sync Attributes
-You can further customise the way that the [@Sync](https://github.com/sekwah41/SekCLib/blob/master/src/main/java/com/sekwah/sekclib/capabilitysync/annotation/Sync.java) annotation works by adding attributes to the annotation.
+You can further customise the way that the [@Sync](https://github.com/Hamza-Zengin/SekCLib/blob/master/src/main/java/com/sekwah/sekclib/capabilitysync/annotation/Sync.java) annotation works by adding attributes to the annotation.
 For the most part the names should be relatively self-explanatory.
 
 ### int minTicks
@@ -70,21 +73,25 @@ This is to prevent syncing too often, a good example would be large visual chang
 ### boolean syncGlobally
 If the data being synced should be available to all players.
 This is useful for data needed for visual changes or other info that all players may need to know for your other features.
-If this is false, the values will never be changes from their default values unless the capability is attached to their player.
+If this is false, the values will never be changed from their default values unless the capability is attached to their player (or viewed by a spectator).
 
 A good example where you may not want to globally sync is if you are syncing a player's energy/mana.
 This will avoid third party mods being able to retrieve that data and create extra feedback as well as unnecessary packets to all surrounding players if you are syncing a large object.
 
-If the capability you are syncing only ever attached to entities, then you will need this to be set to true otherwise no data will ever be sent to a client. If you do not want this then leave the @Sync annotation off as it won't do anything.
+If the capability you are syncing is attached to non-player entities, register it with `registerEntityCap` and set `syncGlobally = true`, otherwise no data will ever be sent to a client.
 
 ## Registering Custom @Sync Types
-If you want to sync a type we do not currently support please raise a PR on [Github](https://github.com/sekwah41/SekCLib) so we can officially support it.
+If you want to sync a type we do not currently support please raise a PR on [GitHub](https://github.com/Hamza-Zengin/SekCLib) so we can officially support it.
 Though if you plan to sync a custom type you can do so by registering it with the `RegisterSyncTrackerTypeEvent` event.
 You will also need to make a custom class so that the mod knows how to add and retrieve the data from the `FriendlyByteBuf`.
 
-### [Registering Example](https://github.com/sekwah41/Naruto-Mod/blob/2a87ced2daa10cf9eaf3c1f2e480a2ea5ddedd3d/src/main/java/com/sekwah/narutomod/trackers/NarutoSyncTrackers.java)
+### Registering Example
 ```java
-@Mod.EventBusSubscriber(modid = NarutoMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
+import com.sekwah.sekclib.capabilitysync.RegisterSyncTrackerTypeEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+
+@EventBusSubscriber(modid = NarutoMod.MOD_ID)
 public class NarutoSyncTrackers {
     @SubscribeEvent
     public static void registerSyncTrackerEvent(RegisterSyncTrackerTypeEvent event) {
@@ -96,16 +103,20 @@ public class NarutoSyncTrackers {
 
 ### Basic Example of SyncTrackerSerializer
 ```java
-public class ResourceLocationSyncTracker implements SyncTrackerSerializer<ResourceLocation> {
+import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerSerializer;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.Identifier;
+
+public class IdentifierSyncTracker implements SyncTrackerSerializer<Identifier> {
 
     @Override
-    public void encode(ResourceLocation objectToSend, FriendlyByteBuf outBuffer) {
-        outBuffer.writeUtf(objectToSend.toString());
+    public void encode(Identifier objectToSend, FriendlyByteBuf outBuffer) {
+        outBuffer.writeIdentifier(objectToSend);
     }
 
     @Override
-    public ResourceLocation decode(FriendlyByteBuf inBuffer) {
-        return new ResourceLocation(inBuffer.readUtf());
+    public Identifier decode(FriendlyByteBuf inBuffer) {
+        return inBuffer.readIdentifier();
     }
 }
 ```
@@ -114,24 +125,35 @@ public class ResourceLocationSyncTracker implements SyncTrackerSerializer<Resour
 This is used to clone the data when copies of the last sent data are being used.
 Without this the library would not be able to tell if the data has changed as it would be using a reference to compare to the original.
 
-Example of a `SyncTrackerSerializer` & `SyncTrackerClone` implementation
+Example of a `SyncTrackerSerializer` & `SyncTrackerClone` implementation:
 ```java
 public class ToggleAbilityDataSyncTracker implements SyncTrackerSerializer<ToggleAbilityData>, SyncTrackerClone<ToggleAbilityData> {
 
+    private static final int MAX_ABILITIES = 256;
+
     @Override
     public void encode(ToggleAbilityData objectToSend, FriendlyByteBuf outBuffer) {
-        outBuffer.writeInt(objectToSend.getAbilitiesHashSet().size());
-        for (ResourceLocation ability : objectToSend.getAbilitiesHashSet()) {
-            outBuffer.writeUtf(ability.toString());
+        int count = Math.min(objectToSend.getAbilitiesHashSet().size(), MAX_ABILITIES);
+        outBuffer.writeInt(count);
+        int written = 0;
+        for (Identifier ability : objectToSend.getAbilitiesHashSet()) {
+            if (written++ >= MAX_ABILITIES) {
+                break;
+            }
+            outBuffer.writeIdentifier(ability);
         }
     }
 
     @Override
     public ToggleAbilityData decode(FriendlyByteBuf inBuffer) {
         final int size = inBuffer.readInt();
+        if (size < 0 || size > MAX_ABILITIES) {
+            inBuffer.skipBytes(inBuffer.readableBytes());
+            return new ToggleAbilityData(0);
+        }
         ToggleAbilityData data = new ToggleAbilityData(size);
-        for(int i = 0; i < size; i++) {
-            data.getAbilitiesHashSet().add(new ResourceLocation(inBuffer.readUtf()));
+        for (int i = 0; i < size; i++) {
+            data.getAbilitiesHashSet().add(inBuffer.readIdentifier());
         }
         return data;
     }
@@ -146,8 +168,8 @@ public class ToggleAbilityDataSyncTracker implements SyncTrackerSerializer<Toggl
 ```
 
 ### SyncTrackerUpdater
-For some objects you may not want to replace the object every time to keep references to other objects you have created. While we do not currently have an example though the interface for
-[SyncTrackerUpdater](https://github.com/sekwah41/SekCLib/blob/master/src/main/java/com/sekwah/sekclib/capabilitysync/tracker/SyncTrackerUpdater.java)
+For some objects you may not want to replace the object every time to keep references to other objects you have created. While we do not currently have an example, the interface for
+[SyncTrackerUpdater](https://github.com/Hamza-Zengin/SekCLib/blob/master/src/main/java/com/sekwah/sekclib/capabilitysync/tracker/SyncTrackerUpdater.java)
 should be pretty self-explanatory.
 
 You likely will not need to use this though it is there just in case.

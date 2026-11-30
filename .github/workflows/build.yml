@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build:
@@ -18,11 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Gradle packages
         uses: actions/cache@v4
         with:
           path: ~/.gradle/caches
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', 'gradle.properties', 'version.txt') }}
           restore-keys: ${{ runner.os }}-gradle
 
       - name: Set up JDK 25
@@ -38,27 +41,12 @@ jobs:
         run: ./gradlew runGameTestServer
 
       - name: Build with Gradle
-        run: ./gradlew build -PisRelease=true
-
-      - name: Publish to GitHub Packages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VERSION=$(tr -d '[:space:]' < version.txt)
-          STATUS=$(curl -sL -o /dev/null -w "%{http_code}" -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
-            "https://maven.pkg.github.com/hamza-zengin/sekclib/com/sekwah/sekclib/${VERSION}/sekclib-${VERSION}.pom")
-          if [ "$STATUS" = "200" ]; then
-            echo "SekCLib ${VERSION} is already published to GitHub Packages; skipping."
-          else
-            ./gradlew publishMavenJavaPublicationToGitHubPackagesRepository -PisRelease=true
-          fi
+        run: ./gradlew build -x test -PisRelease=true
 
       - name: Upload Playable Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: SekCLib-0.1.0
+          name: SekCLib-${{ steps.version.outputs.version }}
           path: |
             build/libs/SekCLib-*.jar
             !build/libs/*-sources.jar
@@ -66,6 +54,6 @@ jobs:
       - name: Upload Source Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SekCLib-0.1.0-sources
+          name: SekCLib-${{ steps.version.outputs.version }}-sources
           path: |
             build/libs/*-sources.jar

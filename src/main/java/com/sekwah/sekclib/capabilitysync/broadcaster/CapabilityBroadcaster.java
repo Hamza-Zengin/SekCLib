@@ -9,6 +9,7 @@ import com.sekwah.sekclib.capabilitysync.capability.SyncDataCapabilityHandler;
 import com.sekwah.sekclib.capabilitysync.tracker.CapabilityTracker;
 import com.sekwah.sekclib.capabilitysync.tracker.ISyncTrackerData;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTracker;
+import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerClone;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerData;
 import com.sekwah.sekclib.network.SekCPacketHandler;
 import com.sekwah.sekclib.network.s2c.ClientCapabilitySyncPacket;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /**
  * Handle sending the capabilities to users.
@@ -71,6 +73,7 @@ public class CapabilityBroadcaster {
         if (!player.hasData(syncDataType) && !hasAnySyncedCapability(player)) {
             return;
         }
+        boolean isPlayer = player instanceof ServerPlayer;
         SyncData syncData = player.getData(syncDataType);
         syncData.ensureTrackers(player);
         List<CapabilityTracker> capTrackers = syncData.getCapabilityTrackers();
@@ -80,6 +83,9 @@ public class CapabilityBroadcaster {
             if (attachmentType != null && player.hasData(attachmentType)) {
                 Object data = player.getData(attachmentType);
                 for (SyncTracker syncTracker : capTracker.getSyncTrackers()) {
+                    if (!isPlayer && !syncTracker.getSyncEntry().isSyncGlobally()) {
+                        continue;
+                    }
                     try {
                         syncTracker.tick(data);
                         if (syncTracker.isMarkedForSend()) {
@@ -98,20 +104,40 @@ public class CapabilityBroadcaster {
     }
 
     public static List<CapabilityInfo> collectEntries(LivingEntity entity, boolean returnAll) {
-        return collectEntries(entity, returnAll, true);
+        return collectEntries(entity, returnAll, true, returnAll);
     }
 
-    private static List<CapabilityInfo> collectEntries(LivingEntity entity, boolean returnAll, boolean includePrivate) {
+    public static List<CapabilityInfo> collectEntries(LivingEntity entity, boolean returnAll, boolean includePrivate, boolean mutateTrackers) {
         if (entity == null) {
             return Collections.emptyList();
         }
-        AttachmentType<SyncData> syncDataType = SyncDataCapabilityHandler.SYNC_DATA.get();
-        if (!entity.hasData(syncDataType) && !hasAnySyncedCapability(entity)) {
+        return collectEntries(
+                entity,
+                SyncDataCapabilityHandler.SYNC_DATA.get(),
+                CapabilitySyncRegistry.getPlayerCapabilities(),
+                SekCLibRegistries.CAPABILITY_REGISTRY::getId,
+                returnAll,
+                includePrivate,
+                mutateTrackers
+        );
+    }
+
+    public static List<CapabilityInfo> collectEntries(IAttachmentHolder entity,
+                                                      AttachmentType<SyncData> syncDataType,
+                                                      Collection<CapabilityEntry> capabilities,
+                                                      ToIntFunction<CapabilityEntry> capabilityIdLookup,
+                                                      boolean returnAll,
+                                                      boolean includePrivate,
+                                                      boolean mutateTrackers) {
+        if (entity == null) {
+            return Collections.emptyList();
+        }
+        if (!entity.hasData(syncDataType) && !hasAnySyncedCapability(entity, capabilities)) {
             return Collections.emptyList();
         }
         List<CapabilityInfo> capInfoList = null;
         SyncData syncData = entity.getData(syncDataType);
-        syncData.ensureTrackers(entity);
+        syncData.ensureTrackers(entity, capabilities);
         List<CapabilityTracker> capTrackers = syncData.getCapabilityTrackers();
         for (CapabilityTracker capTracker : capTrackers) {
             CapabilityEntry capEntry = capTracker.getCapabilityEntry();
@@ -128,13 +154,17 @@ public class CapabilityBroadcaster {
                     Object liveValue;
                     try {
                         liveValue = syncEntry.getValue(data);
-                        syncTracker.markSentValue(liveValue);
-                        liveValue = syncTracker.getSendValue();
+                        if (mutateTrackers) {
+                            syncTracker.markSentValue(liveValue);
+                            liveValue = cloneValue(syncEntry, syncTracker.getSendValue());
+                        } else {
+                            liveValue = cloneValue(syncEntry, liveValue);
+                        }
                     } catch (Throwable t) {
-                        liveValue = syncTracker.getSendValue();
+                        liveValue = cloneValue(syncEntry, syncTracker.getSendValue());
                     }
                     if (capInfo == null) {
-                        capInfo = new CapabilityInfo(SekCLibRegistries.CAPABILITY_REGISTRY.getId(capEntry), capEntry);
+                        capInfo = new CapabilityInfo(capabilityIdLookup.applyAsInt(capEntry), capEntry);
                     }
                     ISyncTrackerData trackerData = new SyncTrackerData(syncEntry, liveValue);
                     if (syncEntry.isSyncGlobally()) {
@@ -145,17 +175,20 @@ public class CapabilityBroadcaster {
                 }
             } else {
                 for (SyncTracker syncTracker : capTracker.getSyncTrackers()) {
-                    if (!includePrivate && !syncTracker.getSyncEntry().isSyncGlobally()) {
+                    SyncEntry syncEntry = syncTracker.getSyncEntry();
+                    if (!includePrivate && !syncEntry.isSyncGlobally()) {
                         continue;
                     }
                     if (returnAll || syncTracker.isMarkedForSend()) {
                         if (capInfo == null) {
-                            capInfo = new CapabilityInfo(SekCLibRegistries.CAPABILITY_REGISTRY.getId(capEntry), capEntry);
+                            capInfo = new CapabilityInfo(capabilityIdLookup.applyAsInt(capEntry), capEntry);
                         }
-                        if (syncTracker.getSyncEntry().isSyncGlobally()) {
-                            capInfo.changedEntries.add(syncTracker);
+                        Object snapshot = cloneValue(syncEntry, syncTracker.getSendValue());
+                        ISyncTrackerData trackerData = new SyncTrackerData(syncEntry, snapshot);
+                        if (syncEntry.isSyncGlobally()) {
+                            capInfo.changedEntries.add(trackerData);
                         } else {
-                            capInfo.changedPrivateEntries.add(syncTracker);
+                            capInfo.changedPrivateEntries.add(trackerData);
                         }
                     }
                 }
@@ -169,6 +202,14 @@ public class CapabilityBroadcaster {
             }
         }
         return capInfoList != null ? capInfoList : Collections.emptyList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object cloneValue(SyncEntry syncEntry, Object value) {
+        if (value != null && syncEntry != null && syncEntry.isCloneableSerializer()) {
+            return ((SyncTrackerClone<Object>) syncEntry.getSerializer()).clone(value);
+        }
+        return value;
     }
 
     /**
@@ -226,7 +267,7 @@ public class CapabilityBroadcaster {
     }
 
     public static void broadcastCapToPlayer(LivingEntity entity, ServerPlayer player) {
-        List<CapabilityInfo> dataToSend = collectEntries(entity, true, false);
+        List<CapabilityInfo> dataToSend = collectEntries(entity, true, false, false);
 
         if (dataToSend.isEmpty()) {
             return;
@@ -267,7 +308,7 @@ public class CapabilityBroadcaster {
      * @param spectator the spectating player
      */
     public static void broadcastFullToSpectator(ServerPlayer target, ServerPlayer spectator) {
-        List<CapabilityInfo> dataToSend = collectEntries(target, true);
+        List<CapabilityInfo> dataToSend = collectEntries(target, true, true, false);
         if (dataToSend.isEmpty()) {
             return;
         }

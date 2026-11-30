@@ -13,6 +13,7 @@ public class CapabilityEntry {
     private final Identifier resourceSyncName;
     private final Supplier<? extends AttachmentType<?>> attachmentType;
     private final Class<?> clazz;
+    private final boolean entitySync;
     private volatile AttachmentType<?> resolvedAttachmentType;
 
     private final List<SyncEntry> syncEntries = new ArrayList<>();
@@ -20,13 +21,22 @@ public class CapabilityEntry {
     private final Map<String, SyncEntry> syncEntryHashMap = new HashMap<>();
 
     public CapabilityEntry(Identifier resourceSyncName, Supplier<? extends AttachmentType<?>> attachmentType, Class<?> clazz) {
+        this(resourceSyncName, attachmentType, clazz, false);
+    }
+
+    public CapabilityEntry(Identifier resourceSyncName, Supplier<? extends AttachmentType<?>> attachmentType, Class<?> clazz, boolean entitySync) {
         this.resourceSyncName = resourceSyncName;
         this.attachmentType = attachmentType;
         this.clazz = clazz;
+        this.entitySync = entitySync;
     }
 
     public CapabilityEntry(Identifier resourceSyncName, AttachmentType<?> attachmentType, Class<?> clazz) {
-        this(resourceSyncName, () -> attachmentType, clazz);
+        this(resourceSyncName, () -> attachmentType, clazz, false);
+    }
+
+    public boolean isEntitySync() {
+        return entitySync;
     }
 
     public Identifier getResourceSyncName() {

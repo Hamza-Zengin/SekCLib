@@ -10,14 +10,18 @@ public class FloatSyncTracker implements SyncTrackerSerializer<Float> {
     public static final float MIN_SYNC_DIFF = 0.1f;
     private final float min;
     private final float max;
+    private final boolean useBounds;
 
     public FloatSyncTracker() {
-        this(0.0f, Float.MAX_VALUE);
+        this.min = 0.0f;
+        this.max = Float.MAX_VALUE;
+        this.useBounds = false;
     }
 
     public FloatSyncTracker(float min, float max) {
         this.min = min;
         this.max = max;
+        this.useBounds = true;
     }
 
     public float getMinSyncDiff() {
@@ -30,6 +34,10 @@ public class FloatSyncTracker implements SyncTrackerSerializer<Float> {
 
     public float getMax() {
         return max;
+    }
+
+    public boolean isUseBounds() {
+        return useBounds;
     }
 
     @Override
@@ -50,13 +58,21 @@ public class FloatSyncTracker implements SyncTrackerSerializer<Float> {
         if (currentValue == null) {
             return true;
         }
+        boolean currentIsNaN = Float.isNaN(currentValue);
+        boolean sendIsNaN = Float.isNaN(sendValue);
+        if (currentIsNaN != sendIsNaN) {
+            return true;
+        }
+        if (currentIsNaN) {
+            return false;
+        }
         if (Objects.equals(currentValue, sendValue)) {
             return false;
         }
-        // Min veya max sınırlarına ulaşıldığında mutlaka senkronize et
-        if (currentValue <= this.min || currentValue >= this.max) {
+        // Always sync when reaching the configured min or max bounds
+        if (this.useBounds && (currentValue <= this.min || currentValue >= this.max)) {
             return true;
         }
-        return Math.abs(currentValue - sendValue) >= MIN_SYNC_DIFF;
+        return Math.abs(currentValue - sendValue) >= getMinSyncDiff();
     }
 }

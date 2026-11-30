@@ -1,11 +1,15 @@
 package com.sekwah.sekclib.capabilitysync.tracker.implemented;
 
+import com.sekwah.sekclib.SekCLib;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerClone;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerSerializer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public class IdentifierSetSyncTracker implements SyncTrackerSerializer<Set<Identifier>>, SyncTrackerClone<Set<Identifier>> {
@@ -18,13 +22,19 @@ public class IdentifierSetSyncTracker implements SyncTrackerSerializer<Set<Ident
             outBuffer.writeInt(-1);
             return;
         }
-        int count = Math.min(objectToSend.size(), MAX_ELEMENTS);
-        outBuffer.writeInt(count);
-        int written = 0;
+        List<Identifier> validElements = new ArrayList<>(Math.min(objectToSend.size(), MAX_ELEMENTS));
         for (Identifier loc : objectToSend) {
-            if (written++ >= MAX_ELEMENTS) {
-                break;
+            if (loc != null) {
+                validElements.add(loc);
             }
+        }
+        Collections.sort(validElements);
+        if (validElements.size() > MAX_ELEMENTS) {
+            SekCLib.LOGGER.warn("IdentifierSetSyncTracker truncating set of size {} to {} elements", validElements.size(), MAX_ELEMENTS);
+            validElements = validElements.subList(0, MAX_ELEMENTS);
+        }
+        outBuffer.writeInt(validElements.size());
+        for (Identifier loc : validElements) {
             outBuffer.writeIdentifier(loc);
         }
     }
@@ -32,6 +42,9 @@ public class IdentifierSetSyncTracker implements SyncTrackerSerializer<Set<Ident
     @Override
     public Set<Identifier> decode(FriendlyByteBuf inBuffer) {
         int size = inBuffer.readInt();
+        if (size == -1) {
+            return null;
+        }
         if (size < 0 || size > MAX_ELEMENTS) {
             inBuffer.skipBytes(inBuffer.readableBytes());
             return new HashSet<>();
@@ -48,6 +61,6 @@ public class IdentifierSetSyncTracker implements SyncTrackerSerializer<Set<Ident
 
     @Override
     public Set<Identifier> clone(Set<Identifier> data) {
-        return data != null ? new HashSet<>(data) : new HashSet<>();
+        return data != null ? new HashSet<>(data) : null;
     }
 }
