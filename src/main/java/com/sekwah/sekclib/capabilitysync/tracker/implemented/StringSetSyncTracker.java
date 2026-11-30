@@ -3,6 +3,7 @@ package com.sekwah.sekclib.capabilitysync.tracker.implemented;
 import com.sekwah.sekclib.SekCLib;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerClone;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTrackerSerializer;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ public class StringSetSyncTracker implements SyncTrackerSerializer<Set<String>>,
         }
         if (size < 0 || size > MAX_ELEMENTS) {
             inBuffer.skipBytes(inBuffer.readableBytes());
-            return new HashSet<>();
+            throw new DecoderException("Invalid set size: " + size);
         }
         if (size == 0) {
             return new HashSet<>();

@@ -94,6 +94,10 @@ public class SyncTracker implements ISyncTrackerData {
         return markedForSend;
     }
 
+    public void clearMarkedForSend() {
+        this.markedForSend = false;
+    }
+
     public int getMinTicksLeft() {
         return minTicksLeft;
     }

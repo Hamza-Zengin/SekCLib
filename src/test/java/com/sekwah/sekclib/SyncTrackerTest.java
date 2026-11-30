@@ -4,6 +4,7 @@ import com.sekwah.sekclib.capabilitysync.SyncEntry;
 import com.sekwah.sekclib.capabilitysync.tracker.SyncTracker;
 import com.sekwah.sekclib.capabilitysync.tracker.implemented.*;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
@@ -185,14 +186,14 @@ public class SyncTrackerTest {
         assertNotSame(set, cloned);
         assertEquals(set, cloned);
 
-        // Test decode bounds check with invalid size
+        // Test decode bounds check with invalid size throws DecoderException
         FriendlyByteBuf invalidBuf = new FriendlyByteBuf(Unpooled.buffer());
         invalidBuf.writeInt(-5);
-        assertTrue(tracker.decode(invalidBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> tracker.decode(invalidBuf));
 
         FriendlyByteBuf excessiveBuf = new FriendlyByteBuf(Unpooled.buffer());
         excessiveBuf.writeInt(9999);
-        assertTrue(tracker.decode(excessiveBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> tracker.decode(excessiveBuf));
     }
 
     @Test
@@ -227,11 +228,11 @@ public class SyncTrackerTest {
 
         FriendlyByteBuf invalidBuf = new FriendlyByteBuf(Unpooled.buffer());
         invalidBuf.writeInt(-5);
-        assertTrue(tracker.decode(invalidBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> tracker.decode(invalidBuf));
 
         FriendlyByteBuf excessiveBuf = new FriendlyByteBuf(Unpooled.buffer());
         excessiveBuf.writeInt(1000);
-        assertTrue(tracker.decode(excessiveBuf).isEmpty());
+        assertThrows(DecoderException.class, () -> tracker.decode(excessiveBuf));
     }
 
     @Test
