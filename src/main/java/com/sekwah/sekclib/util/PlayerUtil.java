@@ -26,7 +26,7 @@ public class PlayerUtil {
         if(player instanceof ServerPlayer serverPlayer) {
             if(ignoreGround) {
                 SekCPacketHandler.sendToPlayer(new ClientVelocityPacket(ap), serverPlayer);
-            } else {
+            } else if (serverPlayer.connection != null) {
                 serverPlayer.connection.send(new ClientboundSetEntityMotionPacket(player.getId(), ap));
             }
         }

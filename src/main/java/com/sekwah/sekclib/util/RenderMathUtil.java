@@ -39,7 +39,9 @@ public final class RenderMathUtil {
     }
 
     public static int clampMinLight(int packedLight, int minLight) {
-        return Math.max(packedLight, minLight);
+        int sky = Math.max((packedLight >>> 20) & 0xF, (minLight >>> 20) & 0xF);
+        int block = Math.max((packedLight >>> 4) & 0xF, (minLight >>> 4) & 0xF);
+        return (sky << 20) | (block << 4);
     }
 
     public static void scaleUniform(PoseStack poseStack, float scale) {
